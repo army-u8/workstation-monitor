@@ -1,7 +1,7 @@
 use crate::collectors::{
     AiRadarManager, AutoUpdater, EnvVarsCollector, GitRadar, HostsManager, MachineInfoCollector,
-    ObsidianManager, SavePointManager, SpeedTester, SystemCleaner, TokenAnalyzerManager,
-    WebArtifactsManager,
+    ObsidianManager, SavePointManager, ShellInventoryCollector, SpeedTester, SystemCleaner,
+    TokenAnalyzerManager, WebArtifactsManager,
 };
 use crate::control::actions::ControlError;
 #[cfg(test)]
@@ -50,6 +50,11 @@ pub fn build_router(state: AppState) -> Router {
         // New Features APIs
         .route("/api/system/machine-info", get(get_machine_info))
         .route("/api/system/env-vars", get(get_env_vars))
+        .route("/api/system/shell-inventory", get(get_shell_inventory))
+        .route(
+            "/api/system/shell-inventory/report",
+            post(post_shell_inventory_report),
+        )
         .route("/api/system/update/check", get(get_update_check))
         .route("/api/system/update/progress", get(get_update_progress))
         .route("/api/system/update/apply", post(post_update_apply))
@@ -1210,6 +1215,83 @@ async fn get_env_vars() -> impl IntoResponse {
         .await
         .unwrap_or_else(|_| EnvVarsCollector::collect());
     (StatusCode::OK, Json(serde_json::to_value(payload).unwrap()))
+}
+
+/// Full shell inventory: environment variables, PATH topology, command index
+/// and health findings. Cached for two minutes because the scan walks every
+/// executable on PATH and may build the `apropos` index on first run.
+async fn get_shell_inventory() -> impl IntoResponse {
+    let scanned = tokio::task::spawn_blocking(|| {
+        ShellInventoryCollector::collect_cached(std::time::Duration::from_secs(120))
+    })
+    .await;
+
+    match scanned {
+        Ok(payload) => match serde_json::to_value(payload.as_ref()) {
+            Ok(value) => (StatusCode::OK, Json(value)).into_response(),
+            Err(err) => (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({
+                    "error_code": "serialize_failed",
+                    "message": err.to_string(),
+                })),
+            )
+                .into_response(),
+        },
+        Err(err) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({
+                "error_code": "scan_failed",
+                "message": err.to_string(),
+            })),
+        )
+            .into_response(),
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct ShellReportQuery {
+    locale: Option<String>,
+}
+
+/// Renders the standalone, searchable HTML report next to the user's Downloads
+/// folder and returns the absolute path so the UI can offer reveal/copy.
+async fn post_shell_inventory_report(Query(query): Query<ShellReportQuery>) -> impl IntoResponse {
+    let locale = query.locale.unwrap_or_else(|| "zh".to_string());
+    let result = tokio::task::spawn_blocking(move || {
+        let payload = ShellInventoryCollector::collect_cached(std::time::Duration::from_secs(120));
+        ShellInventoryCollector::write_report(payload.as_ref(), &locale)
+    })
+    .await;
+
+    match result {
+        Ok(Ok(file)) => (
+            StatusCode::OK,
+            Json(serde_json::json!({
+                "success": true,
+                "path": file.path,
+                "size_bytes": file.size_bytes,
+                "generated_at": file.generated_at,
+            })),
+        )
+            .into_response(),
+        Ok(Err(err)) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({
+                "success": false,
+                "message": err.to_string(),
+            })),
+        )
+            .into_response(),
+        Err(err) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({
+                "success": false,
+                "message": err.to_string(),
+            })),
+        )
+            .into_response(),
+    }
 }
 
 async fn get_ai_agents() -> impl IntoResponse {

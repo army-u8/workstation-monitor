@@ -1,0 +1,495 @@
+//! Standalone HTML report renderer for the Shell Audit.
+//!
+//! The output is a single self-contained file: inline CSS, inline JS, and the
+//! whole payload embedded as JSON. No CDN, no network, searchable offline.
+
+use super::{LocalizedText, ShellInventoryPayload};
+
+struct Labels {
+    lang: &'static str,
+    title: &'static str,
+    subtitle: &'static str,
+    generated: &'static str,
+    stat_env: &'static str,
+    stat_cmd: &'static str,
+    stat_coverage: &'static str,
+    stat_shadow: &'static str,
+    stat_findings: &'static str,
+    tab_env: &'static str,
+    tab_cmd: &'static str,
+    tab_path: &'static str,
+    tab_health: &'static str,
+    search: &'static str,
+    all: &'static str,
+    load_more: &'static str,
+    empty: &'static str,
+    no_desc: &'static str,
+    scope_user: &'static str,
+    scope_runtime: &'static str,
+    scope_system: &'static str,
+    scope_other: &'static str,
+    effective: &'static str,
+    shadowed: &'static str,
+    builtin: &'static str,
+    dead: &'static str,
+    duplicate: &'static str,
+    commands_in_dir: &'static str,
+    suggestion: &'static str,
+    sev_critical: &'static str,
+    sev_warning: &'static str,
+    sev_info: &'static str,
+    footer: &'static str,
+    cat_labels: &'static [(&'static str, &'static str)],
+    env_labels: &'static [(&'static str, &'static str)],
+}
+
+const ZH_CATS: &[(&str, &str)] = &[
+    ("system", "系统命令"),
+    ("shell", "Shell/文件"),
+    ("homebrew", "Homebrew 包"),
+    ("npm", "npm 全局包"),
+    ("ai-cli", "AI/Agent CLI"),
+    ("macos", "macOS 内部"),
+    ("macos-native", "Mac 本地自带"),
+    ("builtin", "Shell 内建"),
+    ("perl", "Perl 工具"),
+    ("latex", "LaTeX/TinyTeX"),
+    ("java", "Java 工具链"),
+    ("network", "网络工具"),
+    ("media", "媒体处理"),
+    ("build", "开发/构建"),
+    ("runtime", "语言运行时"),
+    ("archive", "压缩归档"),
+    ("db", "数据库"),
+    ("security", "安全/密钥"),
+    ("text", "文本处理"),
+    ("dev", "开发环境变量"),
+    ("cloud", "云服务"),
+    ("secret", "凭据/密钥"),
+    ("runtime-env", "运行时注入"),
+    ("custom", "自定义"),
+    ("alias", "Shell 别名"),
+    ("function", "Shell 函数"),
+    ("other", "其他"),
+];
+
+const ZH_ENVCATS: &[(&str, &str)] = &[
+    ("system", "系统"),
+    ("dev", "开发环境"),
+    ("network", "代理/网络"),
+    ("cloud", "云服务"),
+    ("secret", "凭据"),
+    ("security", "安全"),
+    ("runtime-env", "运行时注入"),
+    ("custom", "自定义"),
+    ("other", "其他"),
+];
+
+const EN_ENVCATS: &[(&str, &str)] = &[
+    ("system", "System"),
+    ("dev", "Dev environment"),
+    ("network", "Proxy / network"),
+    ("cloud", "Cloud"),
+    ("secret", "Credentials"),
+    ("security", "Security"),
+    ("runtime-env", "Runtime injected"),
+    ("custom", "Custom"),
+    ("other", "Other"),
+];
+
+const EN_CATS: &[(&str, &str)] = &[
+    ("system", "System"),
+    ("shell", "Shell / files"),
+    ("homebrew", "Homebrew"),
+    ("npm", "npm global"),
+    ("ai-cli", "AI / Agent CLI"),
+    ("macos", "macOS internals"),
+    ("macos-native", "macOS built-in"),
+    ("builtin", "Shell builtin"),
+    ("perl", "Perl"),
+    ("latex", "LaTeX / TinyTeX"),
+    ("java", "Java toolchain"),
+    ("network", "Networking"),
+    ("media", "Media"),
+    ("build", "Dev / build"),
+    ("runtime", "Language runtime"),
+    ("archive", "Archives"),
+    ("db", "Databases"),
+    ("security", "Security"),
+    ("text", "Text"),
+    ("dev", "Dev environment"),
+    ("cloud", "Cloud"),
+    ("secret", "Credentials"),
+    ("runtime-env", "Runtime injected"),
+    ("custom", "Custom"),
+    ("alias", "Shell alias"),
+    ("function", "Shell function"),
+    ("other", "Other"),
+];
+
+fn labels(locale: &str) -> Labels {
+    if locale == "en" {
+        Labels {
+            lang: "en",
+            title: "Shell Audit Report",
+            subtitle: "Environment variables, PATH topology and the full command inventory of this workstation.",
+            generated: "Generated",
+            stat_env: "Env vars",
+            stat_cmd: "Commands",
+            stat_coverage: "Described",
+            stat_shadow: "Shadowed",
+            stat_findings: "Findings",
+            tab_env: "Environment",
+            tab_cmd: "Commands",
+            tab_path: "PATH",
+            tab_health: "Health",
+            search: "Search name, value, path or description — space separated",
+            all: "All",
+            load_more: "Load more",
+            empty: "Nothing matches this filter.",
+            no_desc: "No description available",
+            scope_user: "user",
+            scope_runtime: "runtime",
+            scope_system: "system",
+            scope_other: "other",
+            effective: "effective",
+            shadowed: "shadowed",
+            builtin: "builtin",
+            dead: "missing",
+            duplicate: "duplicate of",
+            commands_in_dir: "commands",
+            suggestion: "Fix",
+            sev_critical: "Critical",
+            sev_warning: "Warning",
+            sev_info: "Info",
+            footer: "Generated by VibeDesk · Shell Audit. Secrets are masked; values are read from the current process environment.",
+            cat_labels: EN_CATS,
+            env_labels: EN_ENVCATS,
+        }
+    } else {
+        Labels {
+            lang: "zh",
+            title: "Shell 体检报告",
+            subtitle: "本机环境变量、$PATH 链路与全量命令清单。",
+            generated: "生成时间",
+            stat_env: "环境变量",
+            stat_cmd: "命令",
+            stat_coverage: "有说明",
+            stat_shadow: "同名遮蔽",
+            stat_findings: "体检项",
+            tab_env: "环境变量",
+            tab_cmd: "命令",
+            tab_path: "PATH",
+            tab_health: "体检",
+            search: "搜索名称、值、路径或说明，空格分隔多个关键词",
+            all: "全部",
+            load_more: "加载更多",
+            empty: "没有匹配的记录。",
+            no_desc: "暂无说明",
+            scope_user: "用户配置",
+            scope_runtime: "运行时注入",
+            scope_system: "系统",
+            scope_other: "其他",
+            effective: "生效",
+            shadowed: "遮蔽",
+            builtin: "内建",
+            dead: "目录不存在",
+            duplicate: "重复于",
+            commands_in_dir: "个命令",
+            suggestion: "修复建议",
+            sev_critical: "严重",
+            sev_warning: "警告",
+            sev_info: "提示",
+            footer: "由 VibeDesk · Shell 体检生成。密钥已脱敏，数值取自当前进程环境。",
+            cat_labels: ZH_CATS,
+            env_labels: ZH_ENVCATS,
+        }
+    }
+}
+
+pub fn render(payload: &ShellInventoryPayload, locale: &str) -> String {
+    let l = labels(locale);
+    let json = serde_json::to_string(payload).unwrap_or_else(|_| "{}".to_string());
+    let json = json.replace('<', "\\u003c").replace('\u{2028}', "\\u2028");
+    let cats = serde_json::to_string(l.cat_labels).unwrap_or_else(|_| "[]".to_string());
+    let env_cats = serde_json::to_string(l.env_labels).unwrap_or_else(|_| "[]".to_string());
+
+    let labels_js = format!(
+        "{{code:{:?},title:{:?},subtitle:{:?},generated:{:?},statEnv:{:?},statCmd:{:?},statCov:{:?},statShadow:{:?},statFind:{:?},tabEnv:{:?},tabCmd:{:?},tabPath:{:?},tabHealth:{:?},search:{:?},all:{:?},more:{:?},empty:{:?},noDesc:{:?},scopeUser:{:?},scopeRuntime:{:?},scopeSystem:{:?},scopeOther:{:?},effective:{:?},shadowed:{:?},builtin:{:?},dead:{:?},duplicate:{:?},cmds:{:?},suggestion:{:?},sevCritical:{:?},sevWarning:{:?},sevInfo:{:?},footer:{:?}}}",
+        l.lang,
+        l.title,
+        l.subtitle,
+        l.generated,
+        l.stat_env,
+        l.stat_cmd,
+        l.stat_coverage,
+        l.stat_shadow,
+        l.stat_findings,
+        l.tab_env,
+        l.tab_cmd,
+        l.tab_path,
+        l.tab_health,
+        l.search,
+        l.all,
+        l.load_more,
+        l.empty,
+        l.no_desc,
+        l.scope_user,
+        l.scope_runtime,
+        l.scope_system,
+        l.scope_other,
+        l.effective,
+        l.shadowed,
+        l.builtin,
+        l.dead,
+        l.duplicate,
+        l.commands_in_dir,
+        l.suggestion,
+        l.sev_critical,
+        l.sev_warning,
+        l.sev_info,
+        l.footer,
+    );
+
+    let summary = &payload.summary;
+    let stats = format!(
+        "<div class=\"stat\"><span>{}</span><strong>{}</strong></div>\
+         <div class=\"stat\"><span>{}</span><strong>{}</strong></div>\
+         <div class=\"stat\"><span>{}</span><strong>{:.1}%</strong></div>\
+         <div class=\"stat\"><span>{}</span><strong>{}</strong></div>\
+         <div class=\"stat\"><span>{}</span><strong>{}</strong></div>",
+        l.stat_env,
+        summary.total_env_vars,
+        l.stat_cmd,
+        summary.total_commands,
+        l.stat_coverage,
+        summary.coverage_percent,
+        l.stat_shadow,
+        summary.shadowed_commands,
+        l.stat_findings,
+        payload.findings.len(),
+    );
+
+    TEMPLATE
+        .replace("{{LANG}}", l.lang)
+        .replace("{{TITLE}}", l.title)
+        .replace("{{SUBTITLE}}", l.subtitle)
+        .replace("{{META}}", &format!(
+            "{} · {}@{} · {} · {} ms",
+            payload.generated_at, payload.user, payload.hostname, payload.shell, summary.scan_duration_ms
+        ))
+        .replace("{{STATS}}", &stats)
+        .replace("{{LABELS}}", &labels_js)
+        .replace("{{CATS}}", &cats)
+        .replace("{{EVCATS}}", &env_cats)
+        .replace("{{PAYLOAD}}", &json)
+}
+
+/// Placeholder token is `{{PAYLOAD}}`; JSON is escaped for `<` above.
+const TEMPLATE: &str = r#"<!DOCTYPE html>
+<html lang="{{LANG}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{TITLE}}</title>
+<style>
+:root{--bg:#f5f6f8;--card:#ffffff;--text:#15181d;--muted:#5c6570;--line:#e3e7ec;--accent:#2563eb;--accent-soft:#e8efff;--danger:#c92a2a;--warn:#b45309;--ok:#0f766e}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1216;--card:#161b21;--text:#e6eaf0;--muted:#9aa4b2;--line:#252c35;--accent:#6ea8ff;--accent-soft:#1b2740;--danger:#ff6b6b;--warn:#fbbf24;--ok:#4ade80}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.55 -apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Segoe UI",Roboto,sans-serif}
+.wrap{max-width:1180px;margin:0 auto;padding:28px 20px 64px}
+header h1{margin:0 0 6px;font-size:24px;letter-spacing:-.3px}
+header p{margin:0;color:var(--muted);font-size:13px}
+#meta{margin-top:8px;color:var(--muted);font-size:12px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin:20px 0}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.stat span{display:block;color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.08em}
+.stat strong{display:block;margin-top:4px;font-size:20px;font-variant-numeric:tabular-nums}
+.controls{position:sticky;top:0;z-index:5;background:var(--bg);padding:8px 0 10px;border-bottom:1px solid var(--line)}
+#q{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--text);font-size:13px;outline:none}
+#q:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.tabs{display:flex;gap:6px;margin-top:10px;flex-wrap:wrap}
+.tab{border:1px solid var(--line);background:var(--card);color:var(--muted);border-radius:8px;padding:6px 12px;font-size:12px;font-weight:600;cursor:pointer}
+.tab[aria-selected="true"]{background:var(--accent);border-color:var(--accent);color:#fff}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.chip{border:1px solid var(--line);background:transparent;color:var(--muted);border-radius:999px;padding:3px 10px;font-size:11px;cursor:pointer}
+.chip[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}
+#count{color:var(--muted);font-size:12px;margin:12px 0 8px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-bottom:8px}
+.row{display:flex;gap:10px;align-items:baseline;justify-content:space-between;flex-wrap:wrap}
+.name{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-weight:700;font-size:13px;word-break:break-all}
+.desc{color:var(--muted);font-size:12.5px;margin-top:4px}
+.value{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;color:var(--text);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:2px 6px;word-break:break-all;max-width:100%;display:inline-block;margin-top:6px}
+.badges{display:flex;gap:5px;flex-wrap:wrap}
+.b{font-size:10px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;border:1px solid var(--line);border-radius:5px;padding:1px 6px;color:var(--muted);white-space:nowrap}
+.b.user{color:var(--ok);border-color:color-mix(in srgb,var(--ok) 40%,var(--line))}
+.b.runtime{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 40%,var(--line))}
+.b.secret{color:var(--danger);border-color:color-mix(in srgb,var(--danger) 40%,var(--line))}
+.b.shadow{color:var(--warn);border-color:color-mix(in srgb,var(--warn) 40%,var(--line))}
+.path{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;color:var(--muted);word-break:break-all}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.sev{font-size:10px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;padding:2px 7px;border-radius:5px}
+.sev.critical{background:color-mix(in srgb,var(--danger) 15%,transparent);color:var(--danger)}
+.sev.warning{background:color-mix(in srgb,var(--warn) 15%,transparent);color:var(--warn)}
+.sev.info{background:var(--accent-soft);color:var(--accent)}
+ul.items{margin:8px 0 0;padding-left:18px;color:var(--muted);font-size:12px}
+ul.items li{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;word-break:break-all;margin:2px 0}
+.fix{margin-top:8px;font-size:12.5px;border-left:3px solid var(--accent);padding:6px 10px;background:var(--accent-soft);border-radius:0 8px 8px 0}
+.more{display:block;width:100%;margin-top:10px;padding:10px;border:1px dashed var(--line);background:transparent;color:var(--muted);border-radius:10px;cursor:pointer;font-size:12px}
+.empty{color:var(--muted);text-align:center;padding:40px 0;font-size:13px}
+footer{margin-top:28px;color:var(--muted);font-size:11.5px;border-top:1px solid var(--line);padding-top:12px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>{{TITLE}}</h1>
+    <p>{{SUBTITLE}}</p>
+    <div id="meta">{{META}}</div>
+  </header>
+  <section class="stats">{{STATS}}</section>
+  <section class="controls">
+    <input id="q" type="search" autocomplete="off" placeholder="">
+    <div class="tabs" role="tablist">
+      <button class="tab" role="tab" data-tab="env" aria-selected="true"></button>
+      <button class="tab" role="tab" data-tab="cmd" aria-selected="false"></button>
+      <button class="tab" role="tab" data-tab="path" aria-selected="false"></button>
+      <button class="tab" role="tab" data-tab="health" aria-selected="false"></button>
+    </div>
+    <div class="chips" id="chips"></div>
+  </section>
+  <div id="count"></div>
+  <main id="list"></main>
+  <footer id="foot"></footer>
+</div>
+<script>
+const P = {{PAYLOAD}};
+const L = {{LABELS}};
+const CATS = Object.fromEntries({{CATS}});
+const EVC = Object.fromEntries({{EVCATS}});
+const envCatName = c => EVC[c] || c;
+let state = {tab:'env', q:'', cat:'ALL', limit:400};
+const list = document.getElementById('list');
+const countEl = document.getElementById('count');
+const chipsEl = document.getElementById('chips');
+const qEl = document.getElementById('q');
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const text = d => L.code === 'en' ? (d.en || d.zh) : (d.zh || d.en);
+const catName = c => CATS[c] || c;
+const sevName = s => ({critical:L.sevCritical,warning:L.sevWarning,info:L.sevInfo}[s] || s);
+const scopeName = s => ({user:L.scopeUser, runtime:L.scopeRuntime, system:L.scopeSystem}[s] || L.scopeOther);
+const tokens = () => state.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+const hits = (hay) => { const tk = tokens(); if (!tk.length) return true; const low = (hay || '').toLowerCase(); return tk.every(t => low.includes(t)); };
+
+document.title = L.title;
+qEl.placeholder = L.search;
+document.getElementById('foot').textContent = L.footer;
+const tabs = Array.from(document.querySelectorAll('.tab'));
+tabs[0].textContent = L.tabEnv + ' ' + P.env_vars.length;
+tabs[1].textContent = L.tabCmd + ' ' + P.commands.length;
+tabs[2].textContent = L.tabPath + ' ' + P.path_dirs.length;
+tabs[3].textContent = L.tabHealth + ' ' + P.findings.length;
+
+function activeSet() {
+  if (state.tab === 'env') return P.env_vars.filter(v => (state.cat === 'ALL' || v.category === state.cat) && hits([v.name, v.display_value, v.source, v.category, text(v.description)].join(' ')));
+  if (state.tab === 'cmd') return P.commands.filter(c => {
+    const inCat = state.cat === 'ALL' || (state.cat === 'builtin' ? c.is_builtin : state.cat === 'macos-native' ? c.is_macos_native : c.category === state.cat);
+    return inCat && hits([c.name, c.effective_path, c.category, text(c.description), c.origin_detail].join(' '));
+  });
+  if (state.tab === 'path') return P.path_dirs.filter(p => (state.cat === 'ALL' || (state.cat === 'dead' ? !p.exists : p.origin === state.cat)) && hits([p.path, p.origin].join(' ')));
+  return P.findings.filter(f => (state.cat === 'ALL' || f.severity === state.cat) && hits([text(f.title), text(f.detail), text(f.suggestion), f.items.join(' ')].join(' ')));
+}
+
+function cats() {
+  const set = new Set();
+  if (state.tab === 'env') P.env_vars.forEach(v => set.add(v.category));
+  else if (state.tab === 'cmd') { P.commands.forEach(c => set.add(c.category)); set.add('builtin'); set.add('macos-native'); }
+  else if (state.tab === 'path') { P.path_dirs.forEach(p => set.add(p.origin)); set.add('dead'); }
+  else P.findings.forEach(f => set.add(f.severity));
+  return ['ALL'].concat(Array.from(set).sort());
+}
+
+function renderChips() {
+  chipsEl.innerHTML = cats().map(c => `<button class="chip" data-cat="${esc(c)}" aria-pressed="${state.cat === c}">${esc(c === 'ALL' ? L.all : (state.tab === 'health' ? sevName(c) : state.tab === 'env' ? envCatName(c) : catName(c)))}</button>`).join('');
+  chipsEl.querySelectorAll('.chip').forEach(b => b.onclick = () => { state.cat = b.dataset.cat; state.limit = 400; paint(); });
+}
+
+function envCard(v) {
+  return `<div class="card"><div class="row"><span class="name">${esc(v.name)}</span>
+    <span class="badges"><span class="b ${esc(v.scope)}">${esc(scopeName(v.scope))}</span>
+    ${v.is_secret ? `<span class="b secret">secret</span>` : ''}
+    ${envCatName(v.category) !== scopeName(v.scope) ? `<span class="b">${esc(envCatName(v.category))}</span>` : ''}
+    <span class="b">${esc(v.source)}</span></span></div>
+    <div class="value">${esc(v.display_value) || '<em>empty</em>'}</div>
+    <div class="desc">${esc(text(v.description))}${v.description && (v.description.zh || v.description.en) ? '' : L.noDesc}</div></div>`;
+}
+
+function cmdCard(c) {
+  const shadow = c.shadow_count > 1 ? `<span class="b shadow">×${c.shadow_count} ${esc(L.shadowed)}</span>` : '';
+  const builtin = c.is_builtin ? `<span class="b">${esc(L.builtin)}</span>` : '';
+  return `<div class="card"><div class="row"><span class="name">${esc(c.name)}</span>
+    <span class="badges">${builtin}<span class="b">${esc(catName(c.category))}</span>${shadow}</span></div>
+    <div class="desc">${esc(text(c.description))}</div>
+    <div class="path">${esc(L.effective)}: ${esc(c.effective_path)}${c.origin_detail ? ' · ' + esc(c.origin_detail) : ''}</div>
+    ${c.shadow_count > 1 ? `<ul class="items">${c.all_paths.map(p => `<li>${esc(p)}</li>`).join('')}</ul>` : ''}</div>`;
+}
+
+function pathCard(p) {
+  return `<div class="card"><div class="row"><span class="name">#${p.index} ${esc(p.path)}</span>
+    <span class="badges">${p.exists ? '' : `<span class="b secret">${esc(L.dead)}</span>`}
+    ${p.duplicate_of ? `<span class="b shadow">${esc(L.duplicate)} #${p.duplicate_of}</span>` : ''}
+    <span class="b">${esc(catName(p.origin))}</span>
+    <span class="b">${p.command_count} ${esc(L.cmds)}</span></span></div></div>`;
+}
+
+function findingCard(f) {
+  return `<div class="card"><div class="row"><span class="name">${esc(text(f.title))}</span><span class="sev ${esc(f.severity)}">${esc(f.severity)}</span></div>
+    <div class="desc">${esc(text(f.detail))}</div>
+    ${f.items.length ? `<ul class="items">${f.items.map(i => `<li>${esc(i)}</li>`).join('')}</ul>` : ''}
+    <div class="fix"><strong>${esc(L.suggestion)}:</strong> ${esc(text(f.suggestion))}</div></div>`;
+}
+
+function paint() {
+  const rows = activeSet();
+  countEl.textContent = rows.length + ' / ' + (state.tab === 'env' ? P.env_vars.length : state.tab === 'cmd' ? P.commands.length : state.tab === 'path' ? P.path_dirs.length : P.findings.length);
+  const slice = rows.slice(0, state.limit);
+  const render = state.tab === 'env' ? envCard : state.tab === 'cmd' ? cmdCard : state.tab === 'path' ? pathCard : findingCard;
+  list.innerHTML = slice.length ? slice.map(render).join('') : `<div class="empty">${esc(L.empty)}</div>`;
+  if (rows.length > state.limit) {
+    const btn = document.createElement('button');
+    btn.className = 'more';
+    btn.textContent = L.more + ' (' + (rows.length - state.limit) + ')';
+    btn.onclick = () => { state.limit += 400; paint(); };
+    list.appendChild(btn);
+  }
+  renderChips();
+}
+
+tabs.forEach(t => t.onclick = () => {
+  state.tab = t.dataset.tab; state.cat = 'ALL'; state.limit = 400;
+  tabs.forEach(x => x.setAttribute('aria-selected', String(x === t)));
+  paint();
+});
+qEl.oninput = () => { state.q = qEl.value; state.limit = 400; paint(); };
+paint();
+</script>
+</body>
+</html>
+"#;
+
+/// Kept for potential future use when a caller wants to localise a single
+/// finding outside the report (e.g. a webhook digest).
+#[allow(dead_code)]
+pub fn localized(text: &LocalizedText, locale: &str) -> String {
+    if locale == "en" {
+        if text.en.trim().is_empty() {
+            text.zh.clone()
+        } else {
+            text.en.clone()
+        }
+    } else if text.zh.trim().is_empty() {
+        text.en.clone()
+    } else {
+        text.zh.clone()
+    }
+}
