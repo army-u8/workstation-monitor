@@ -1,5 +1,6 @@
 import { zh } from '../src/i18n/dict/zh';
 import { en } from '../src/i18n/dict/en';
+import { NavSectionId } from '../src/constants';
 
 function extractKeysAndPlaceholders(obj: any, prefix = ''): Map<string, string[]> {
   const map = new Map<string, string[]>();
@@ -54,9 +55,42 @@ for (const [key, zhPlaceholders] of zhMap) {
   }
 }
 
+// 4. Check that every navigation section has a header breadcrumb title in BOTH
+// dictionaries. A key missing from both dictionaries passes the parity checks
+// above but makes Header.tsx silently fall back to the Overview title.
+const requiredSections = Object.values(NavSectionId) as string[];
+const titleDictionaries = [
+  ['ZH', zh.header.titles],
+  ['EN', en.header.titles],
+] as const;
+
+for (const [dictName, titles] of titleDictionaries) {
+  const titleMap = titles as Record<string, string>;
+  for (const section of requiredSections) {
+    const title = titleMap[section];
+    if (typeof title !== 'string' || title.trim().length === 0) {
+      console.error(
+        `❌ [i18n Error] Missing header.titles.${section} in ${dictName} (route breadcrumb would fall back to "Overview")`,
+      );
+      errors++;
+    }
+  }
+  for (const section of Object.keys(titleMap)) {
+    if (!requiredSections.includes(section)) {
+      console.error(
+        `❌ [i18n Error] header.titles.${section} in ${dictName} does not match any NavSectionId`,
+      );
+      errors++;
+    }
+  }
+}
+
 if (errors > 0) {
   console.error(`\n💥 Total i18n dictionary errors: ${errors}`);
   process.exit(1);
 } else {
-  console.log(`✅ All ${zhMap.size} i18n keys are 100% synchronized across ZH & EN!`);
+  console.log(
+    `✅ All ${zhMap.size} i18n keys are 100% synchronized across ZH & EN; ` +
+      `all ${requiredSections.length} route breadcrumbs are present!`,
+  );
 }

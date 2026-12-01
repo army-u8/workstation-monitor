@@ -40,8 +40,10 @@ export const Header: Component = () => {
 
   const getSectionTitle = () => {
     const section = pathToSectionMap[location.pathname] || NavSectionId.OVERVIEW;
-    const dict = t().header.titles;
-    return (dict as any)[section] || t().common.overview;
+    // Typed as a complete record so a newly added route that has no breadcrumb
+    // title fails at compile time instead of silently showing "Overview".
+    const titles: Record<NavSectionId, string> = t().header.titles;
+    return titles[section] || t().common.overview;
   };
 
   const getThemeLabel = () => {
@@ -51,8 +53,37 @@ export const Header: Component = () => {
     return t().common.themeLight;
   };
 
-  const getThemeTooltip = () => {
-    return t().common.themeToggleTip.replace('{mode}', getThemeLabel());
+  const getThemeTip = () => {
+    return t().common.themeSelectTip.replace('{mode}', getThemeLabel());
+  };
+
+  // Native <select> typeahead matches option text, which cannot be driven by a
+  // single Latin keystroke when the options are Chinese. These locale-independent
+  // shortcuts keep keyboard selection available in both languages.
+  const handleThemeKeyDown = (event: KeyboardEvent) => {
+    const shortcuts: Record<string, ThemeMode> = {
+      s: ThemeMode.SYSTEM,
+      d: ThemeMode.DARK,
+      l: ThemeMode.LIGHT,
+      '1': ThemeMode.SYSTEM,
+      '2': ThemeMode.DARK,
+      '3': ThemeMode.LIGHT,
+    };
+    const next = shortcuts[event.key.toLowerCase()];
+    if (!next) return;
+    event.preventDefault();
+    setTheme(next);
+    if (event.currentTarget instanceof HTMLSelectElement) {
+      event.currentTarget.value = next;
+    }
+  };
+
+  const currentVersionLabel = () => {
+    if (isCheckingUpdate()) return t().update.checking;
+    // __APP_VERSION__ is injected from package.json at build time, so the badge
+    // shows the real version on first paint instead of a stale hardcoded one.
+    const version = (updateInfo()?.current_version || __APP_VERSION__ || '').replace(/^v/, '');
+    return version ? `v${version}` : t().common.loading;
   };
 
   return (
@@ -119,7 +150,9 @@ export const Header: Component = () => {
           <select
             value={theme()}
             onChange={(e) => setTheme(e.currentTarget.value as ThemeMode)}
-            aria-label={getThemeTooltip()}
+            onKeyDown={handleThemeKeyDown}
+            aria-label={t().common.themeSelectLabel}
+            title={getThemeTip()}
             class="bg-transparent text-text-primary text-[11px] font-mono outline-hidden cursor-pointer"
           >
             <option value={ThemeMode.SYSTEM} class="bg-bg-surface text-text-primary">
@@ -184,13 +217,7 @@ export const Header: Component = () => {
         >
           <Show
             when={updateInfo()?.has_update}
-            fallback={
-              <span>
-                {isCheckingUpdate()
-                  ? t().update.checking
-                  : `v${updateInfo()?.current_version || '0.2.9'}`}
-              </span>
-            }
+            fallback={<span>{currentVersionLabel()}</span>}
           >
             <span class="relative flex h-2 w-2">
               <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-status-success opacity-75" />

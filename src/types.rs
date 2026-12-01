@@ -173,7 +173,11 @@ pub struct GitHubAccountInfo {
     pub host: String,
     pub git_protocol: String,
     pub is_authenticated: bool,
+    /// Human-readable fallback kept for API compatibility.
     pub status_text: String,
+    /// Machine-readable auth state so the frontend can localize the label.
+    #[serde(default)]
+    pub status_code: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -6,6 +6,35 @@ import { battery, disks, formatTotalBytes } from '../services/store';
 import { t } from '../i18n';
 
 export const DisksHardware: Component = () => {
+  // `pmset -g batt` returns raw English tokens ("charging", "2:19 remaining").
+  // Translate them through the active dictionary rather than leaking backend
+  // strings into a localized UI.
+  const powerStateLabel = () => {
+    const raw = (battery()?.state || '').toLowerCase();
+    const d = t().disks;
+    if (raw.includes('charged')) return d.stateCharged;
+    if (raw.includes('charging')) return d.stateCharging;
+    if (raw.includes('discharging')) return d.stateDischarging;
+    if (raw.includes('charge')) return d.stateCharging;
+    if (raw.includes('ac')) return d.stateAcPower;
+    return d.stateUnknown;
+  };
+
+  const timeRemainingLabel = () => {
+    const raw = battery()?.time_remaining;
+    if (!raw) return t().disks.calculating;
+    const match = raw.match(/(\d+):(\d{2})/);
+    if (!match) return t().disks.calculating;
+    const hours = Number(match[1]);
+    const minutes = Number(match[2]);
+    if (hours === 0) {
+      return t().disks.timeRemainingMinutes.replace('{minutes}', String(minutes));
+    }
+    return t().disks.timeRemainingHoursMinutes
+      .replace('{hours}', String(hours))
+      .replace('{minutes}', String(minutes));
+  };
+
   return (
     <div class="flex flex-col gap-4">
       {/* Battery & Power Card */}
@@ -45,7 +74,9 @@ export const DisksHardware: Component = () => {
 
             <div class="glass-card-subtle flex flex-col justify-between p-3">
               <span class="text-[10.5px] font-bold text-text-muted">{t().disks.powerState}</span>
-              <div class="mt-1 mono text-sm font-bold text-text-primary">{battery()?.state}</div>
+              <div class="mt-1 mono text-sm font-bold text-text-primary">
+                {powerStateLabel()}
+              </div>
               <span class="text-[10px] text-text-muted mt-2">{t().disks.policyReady}</span>
             </div>
 
@@ -54,7 +85,7 @@ export const DisksHardware: Component = () => {
                 {t().disks.estimatedRemaining}
               </span>
               <div class="mt-1 mono text-sm font-bold text-text-primary">
-                {battery()?.time_remaining || t().disks.calculating}
+                {timeRemainingLabel()}
               </div>
               <span class="text-[10px] text-text-muted mt-2">{t().disks.estHours}</span>
             </div>

@@ -107,6 +107,35 @@ export const GitRadar: Component = () => {
 
   const dirtyCount = () => gitProjects().filter((p) => p.is_dirty).length;
 
+  // Legacy backend builds could return a malformed username (e.g. ":" from
+  // `gh auth status` metadata). Never build a github.com link from such a value.
+  const githubUsername = () => {
+    const name = gitAccount()?.github?.username?.trim();
+    return name && /^[A-Za-z0-9][A-Za-z0-9-]{0,38}$/.test(name) ? name : null;
+  };
+
+  // status_text is a raw backend string; status_code lets the UI pick a label
+  // from the active dictionary so Chinese never leaks into the English UI.
+  const authStatusLabel = () => {
+    const github = gitAccount()?.github;
+    if (!github) return t().gitRadar.notLoggedIn;
+    const d = t().gitRadar;
+    switch (github.status_code) {
+      case 'active':
+        return d.authActive;
+      case 'token_expired':
+        return d.authTokenExpired;
+      case 'not_logged_in':
+        return d.notLoggedIn;
+      case 'configured':
+        return d.authConfigured;
+      case 'cli_missing':
+        return d.authCliMissing;
+      default:
+        return d.statusUnknown;
+    }
+  };
+
   return (
     <div class="flex flex-col gap-3" aria-label={t().gitRadar.title}>
       {/* 1. Git & GitHub Account Identity Card Banner */}
@@ -182,7 +211,7 @@ export const GitRadar: Component = () => {
                 <h3 class="text-xs font-bold text-text-primary">{t().gitRadar.githubAccount}</h3>
               </div>
 
-              <Show when={gitAccount()?.github?.username}>
+              <Show when={githubUsername()}>
                 {(uname) => (
                   <a
                     href={`https://github.com/${uname()}`}
@@ -202,7 +231,7 @@ export const GitRadar: Component = () => {
                 <div class="flex items-center gap-1.5 mt-0.5">
                   <UserIcon class="h-3 w-3 text-text-muted" />
                   <span class="font-bold text-text-primary text-[12px] truncate">
-                    {gitAccount()?.github?.username || t().gitRadar.notLoggedIn}
+                    {githubUsername() || t().gitRadar.notLoggedIn}
                   </span>
                 </div>
               </div>
@@ -226,13 +255,13 @@ export const GitRadar: Component = () => {
               variant={
                 gitAccount()?.github?.is_authenticated
                   ? 'success'
-                  : gitAccount()?.github?.username
+                  : githubUsername()
                     ? 'warning'
                     : 'secondary'
               }
               size="sm"
             >
-              {gitAccount()?.github?.status_text || t().gitRadar.notLoggedIn}
+              {authStatusLabel()}
             </Badge>
           </div>
         </div>
