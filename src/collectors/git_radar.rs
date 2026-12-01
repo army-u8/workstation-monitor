@@ -93,6 +93,45 @@ impl GitRadar {
         None
     }
 
+    /// GitHub login names are 1-39 ASCII alphanumerics/hyphens and must start
+    /// with an alphanumeric character.
+    fn is_valid_gh_username(candidate: &str) -> bool {
+        !candidate.is_empty()
+            && candidate.len() <= 39
+            && candidate
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-')
+            && candidate
+                .chars()
+                .next()
+                .is_some_and(|c| c.is_ascii_alphanumeric())
+    }
+
+    /// Extract the account name from `gh auth status` output.
+    ///
+    /// Only the "Logged in to <host> account <user>" line is authoritative.
+    /// Metadata lines such as "- Active account: true" must be ignored, and the
+    /// first valid match wins so a later line cannot overwrite it with junk.
+    fn parse_gh_username(output: &str) -> Option<String> {
+        for line in output.lines() {
+            if !line.contains("Logged in to") {
+                continue;
+            }
+            let Some(pos) = line.find(" account ") else {
+                continue;
+            };
+            let candidate = line[pos + " account ".len()..]
+                .split_whitespace()
+                .next()
+                .unwrap_or("")
+                .trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != '-');
+            if Self::is_valid_gh_username(candidate) {
+                return Some(candidate.to_string());
+            }
+        }
+        None
+    }
+
     fn get_github_account(home: &str) -> Option<GitHubAccountInfo> {
         let gh_hosts_file = PathBuf::from(home).join(".config/gh/hosts.yml");
         let mut user_from_file = None;
@@ -132,7 +171,7 @@ impl GitRadar {
         let gh_status_out =
             Self::run_command_with_timeout(&mut gh_status, Self::GH_COMMAND_TIMEOUT).ok();
 
-        let (is_authenticated, status_text, detected_user) = match gh_status_out {
+        let (is_authenticated, status_code, detected_user) = match gh_status_out {
             Some(out) => {
                 let combined = format!(
                     "{}\n{}",
@@ -140,29 +179,18 @@ impl GitRadar {
                     String::from_utf8_lossy(&out.stderr)
                 );
 
-                let mut parsed_user = None;
-                for line in combined.lines() {
-                    if line.contains("account") {
-                        if let Some(pos) = line.find("account") {
-                            let part = &line[pos + 7..].trim();
-                            let u = part.split_whitespace().next().unwrap_or("").to_string();
-                            if !u.is_empty() {
-                                parsed_user = Some(u);
-                            }
-                        }
-                    }
-                }
+                let parsed_user = Self::parse_gh_username(&combined);
 
                 if combined.contains("Logged in to") && !combined.contains("Failed to log in") {
-                    (true, "Active · 已登录".to_string(), parsed_user)
+                    (true, "active", parsed_user)
                 } else if combined.contains("Failed to log in") || combined.contains("invalid") {
-                    (false, "Token Expired · 需重新认证".to_string(), parsed_user)
+                    (false, "token_expired", parsed_user)
                 } else if combined.contains("not logged in") {
-                    (false, "未登录".to_string(), None)
+                    (false, "not_logged_in", None)
                 } else {
                     (
                         user_from_file.is_some(),
-                        "Configured · 已配置".to_string(),
+                        "configured",
                         parsed_user,
                     )
                 }
@@ -170,13 +198,24 @@ impl GitRadar {
             None => (
                 user_from_file.is_some(),
                 if user_from_file.is_some() {
-                    "Configured via hosts.yml".to_string()
+                    "configured"
                 } else {
-                    "gh CLI 未安装或未登录".to_string()
+                    "cli_missing"
                 },
                 None,
             ),
         };
+
+        // Language-neutral fallback kept for API consumers; the UI localizes
+        // `status_code` into the active dictionary instead of showing this.
+        let status_text = match status_code {
+            "active" => "Active",
+            "token_expired" => "Token Expired",
+            "not_logged_in" => "Not Logged In",
+            "configured" => "Configured",
+            _ => "gh CLI Unavailable",
+        }
+        .to_string();
 
         let username = detected_user.or(user_from_file);
 
@@ -190,6 +229,7 @@ impl GitRadar {
             git_protocol: proto_from_file,
             is_authenticated,
             status_text,
+            status_code: status_code.to_string(),
         })
     }
 
@@ -603,5 +643,32 @@ mod tests {
         assert!(!is_dirty);
         assert_eq!(count, 0);
         assert_eq!(status_error.as_deref(), Some("git status timed out"));
+    }
+
+    #[test]
+    fn gh_username_parser_ignores_active_account_metadata() {
+        // Real `gh auth status` output: the "Active account: true" line used to
+        // be misread as the username and overwrite the correct value with ":".
+        let output = "github.com\n  ✓ Logged in to github.com account army-u8 (keyring)\n  - Active account: true\n  - Git operations protocol: https\n  - Token: gho_************************************\n  - Token scopes: 'gist', 'read:org', 'repo', 'workflow'\n";
+
+        assert_eq!(GitRadar::parse_gh_username(output).as_deref(), Some("army-u8"));
+    }
+
+    #[test]
+    fn gh_username_parser_rejects_invalid_and_missing_names() {
+        assert_eq!(
+            GitRadar::parse_gh_username("github.com\n  - Active account: true\n"),
+            None
+        );
+        assert_eq!(
+            GitRadar::parse_gh_username("  ✓ Logged in to github.com account : (keyring)\n"),
+            None
+        );
+        assert_eq!(
+            GitRadar::parse_gh_username("  ✓ Logged in to github.com account octo-cat (token)\n"),
+            Some("octo-cat".to_string())
+        );
+        assert!(!GitRadar::is_valid_gh_username(":"));
+        assert!(!GitRadar::is_valid_gh_username("-bad"));
     }
 }
