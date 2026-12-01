@@ -148,6 +148,8 @@ export interface GitHubAccountInfo {
   git_protocol: string;
   is_authenticated: boolean;
   status_text: string;
+  /** Machine-readable auth state used for localization; additive for API compatibility. */
+  status_code?: string;
 }
 
 export interface GitAccountSummary {
@@ -704,3 +706,100 @@ export interface TokenSessionsResponse {
   total_count: number;
 }
 
+
+// ----------------------------------------------------
+// Shell Audit (environment + command inventory)
+// ----------------------------------------------------
+
+export interface LocalizedText {
+  zh: string;
+  en: string;
+}
+
+export interface ShellInventorySummary {
+  total_env_vars: number;
+  user_env_vars: number;
+  runtime_env_vars: number;
+  system_env_vars: number;
+  other_env_vars: number;
+  secret_env_vars: number;
+  total_commands: number;
+  described_commands: number;
+  coverage_percent: number;
+  shadowed_commands: number;
+  total_builtins: number;
+  path_dirs: number;
+  unique_path_dirs: number;
+  dead_path_dirs: number;
+  duplicate_path_dirs: number;
+  critical_findings: number;
+  warning_findings: number;
+  scan_duration_ms: number;
+}
+
+export interface ShellEnvVarRecord {
+  name: string;
+  display_value: string;
+  raw_length: number;
+  is_secret: boolean;
+  scope: 'user' | 'runtime' | 'system' | 'other';
+  source: string;
+  category: string;
+  description: LocalizedText;
+}
+
+export interface ShellPathDir {
+  index: number;
+  path: string;
+  exists: boolean;
+  duplicate_of?: number | null;
+  command_count: number;
+  origin: string;
+}
+
+export interface ShellCommandRecord {
+  name: string;
+  category: string;
+  description: LocalizedText;
+  description_source: 'curated' | 'whatis' | 'inferred';
+  effective_path: string;
+  all_paths: string[];
+  shadow_count: number;
+  source_kind: string;
+  origin_detail: string;
+  is_symlink: boolean;
+  link_target?: string | null;
+  is_builtin: boolean;
+  is_macos_native: boolean;
+}
+
+export interface ShellFinding {
+  code: string;
+  severity: 'critical' | 'warning' | 'info';
+  title: LocalizedText;
+  detail: LocalizedText;
+  suggestion: LocalizedText;
+  items: string[];
+}
+
+export interface ShellInventoryPayload {
+  generated_at: string;
+  shell: string;
+  user: string;
+  home: string;
+  hostname: string;
+  path_source: 'process' | 'login-shell';
+  summary: ShellInventorySummary;
+  env_vars: ShellEnvVarRecord[];
+  path_dirs: ShellPathDir[];
+  commands: ShellCommandRecord[];
+  findings: ShellFinding[];
+}
+
+export interface ShellReportResponse {
+  success: boolean;
+  path?: string;
+  size_bytes?: number;
+  generated_at?: string;
+  message?: string;
+}

@@ -43,6 +43,7 @@ export const NavSectionId = {
   ARTIFACTS: 'artifacts',
   AI_RADAR: 'ai_radar',
   TOKEN_ANALYTICS: 'token_analytics',
+  SHELL_AUDIT: 'shell_audit',
   ACTIVITY: 'activity',
 } as const;
 export type NavSectionId = (typeof NavSectionId)[keyof typeof NavSectionId];
@@ -66,6 +67,7 @@ export const RoutePath = {
   ARTIFACTS: '/artifacts',
   AI_RADAR: '/ai-radar',
   TOKEN_ANALYTICS: '/token-analytics',
+  SHELL_AUDIT: '/shell-audit',
   ACTIVITY: '/activity',
 } as const;
 export type RoutePath = (typeof RoutePath)[keyof typeof RoutePath];
@@ -89,6 +91,7 @@ export const sectionToPathMap: Record<NavSectionId, RoutePath> = {
   [NavSectionId.ARTIFACTS]: RoutePath.ARTIFACTS,
   [NavSectionId.AI_RADAR]: RoutePath.AI_RADAR,
   [NavSectionId.TOKEN_ANALYTICS]: RoutePath.TOKEN_ANALYTICS,
+  [NavSectionId.SHELL_AUDIT]: RoutePath.SHELL_AUDIT,
   [NavSectionId.ACTIVITY]: RoutePath.ACTIVITY,
 };
 
@@ -111,6 +114,7 @@ export const pathToSectionMap: Record<string, NavSectionId> = {
   [RoutePath.ARTIFACTS]: NavSectionId.ARTIFACTS,
   [RoutePath.AI_RADAR]: NavSectionId.AI_RADAR,
   [RoutePath.TOKEN_ANALYTICS]: NavSectionId.TOKEN_ANALYTICS,
+  [RoutePath.SHELL_AUDIT]: NavSectionId.SHELL_AUDIT,
   [RoutePath.ACTIVITY]: NavSectionId.ACTIVITY,
   '/git_radar': NavSectionId.GIT_RADAR,
   '/machine_info': NavSectionId.MACHINE_INFO,
@@ -229,6 +233,8 @@ export const ApiEndpoint = {
   TOKEN_USAGE_SESSIONS: '/api/ai/token-usage/sessions',
   TOKEN_USAGE_REFRESH: '/api/ai/token-usage/refresh',
   ENV_VARS: '/api/system/env-vars',
+  SHELL_INVENTORY: '/api/system/shell-inventory',
+  SHELL_INVENTORY_REPORT: '/api/system/shell-inventory/report',
   CONTROL_EVENTS: '/api/control/events',
   CONTROL_ACTIONS: '/api/control/actions',
   CONTROL_ACTION_EXECUTE: '/api/control/actions/execute',

@@ -22,6 +22,7 @@ import { WebArtifactsView } from './components/WebArtifactsView';
 import { AiRadarView } from './components/AiRadarView';
 import { TokenAnalyticsView } from './components/TokenAnalyticsView';
 import { ActivityTimeline } from './components/ActivityTimeline';
+import { ShellAuditView } from './components/ShellAuditView';
 import {
   fetchHostsApi,
   fetchMachineInfoApi,
@@ -76,6 +77,7 @@ export const App: Component = () => {
       <Route path={RoutePath.ARTIFACTS} component={WebArtifactsView} />
       <Route path={RoutePath.AI_RADAR} component={AiRadarView} />
       <Route path={RoutePath.TOKEN_ANALYTICS} component={TokenAnalyticsView} />
+      <Route path={RoutePath.SHELL_AUDIT} component={ShellAuditView} />
       <Route path={RoutePath.ACTIVITY} component={ActivityTimeline} />
       <Route path="*path" component={() => <Navigate href={RoutePath.OVERVIEW} />} />
     </Route>

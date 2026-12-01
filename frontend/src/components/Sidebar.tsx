@@ -19,6 +19,7 @@ import {
   OverviewIcon,
   ProcessIcon,
   RobotIcon,
+  ShieldIcon,
   SnifferIcon,
   SocketsIcon,
   SpeedIcon,
@@ -38,6 +39,7 @@ import {
   packets,
   processes,
   setIsSidebarOpen,
+  shellInventory,
   sockets,
   speedTestResult,
   stats,
@@ -256,6 +258,24 @@ export const Sidebar: Component = () => {
             if (!list.length) return null;
             const ready = list.filter((d) => d.is_installed).length;
             return `${ready}/${list.length}`;
+          },
+        },
+        {
+          id: NavSectionId.SHELL_AUDIT,
+          icon: ShieldIcon,
+          label: () => t().sidebar.navShellAudit,
+          badge: () => {
+            const inv = shellInventory();
+            if (!inv) return null;
+            const critical = inv.summary.critical_findings;
+            const warnings = inv.summary.warning_findings;
+            if (critical > 0) {
+              return { text: `${critical}`, isWarning: true };
+            }
+            if (warnings > 0) {
+              return { text: `${warnings}`, isWarning: true };
+            }
+            return { text: `${inv.commands.length}`, isSuccess: true };
           },
         },
         {

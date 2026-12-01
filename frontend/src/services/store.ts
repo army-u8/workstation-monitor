@@ -50,6 +50,8 @@ import type {
   QuickCapturePayload,
   SnapshotActionResponse,
   SnapshotsListResponse,
+  ShellInventoryPayload,
+  ShellReportResponse,
   SocketsPayload,
   SpeedTestResult,
   SystemStats,
@@ -67,7 +69,7 @@ import type {
   WorkstationEvent,
   WsEvent,
 } from '../types';
-import { t } from '../i18n';
+import { locale, t } from '../i18n';
 
 export type NavSection = NavSectionId;
 
@@ -216,6 +218,11 @@ export const [tokenSelectedAgent, setTokenSelectedAgent] = createSignal<string |
 // Environment Variables Signals
 export const [envVarsData, setEnvVarsData] = createSignal<EnvVarsPayload | null>(null);
 export const [isLoadingEnvVars, setIsLoadingEnvVars] = createSignal(false);
+
+// Shell Audit Signals (environment + command inventory)
+export const [shellInventory, setShellInventory] = createSignal<ShellInventoryPayload | null>(null);
+export const [isLoadingShellInventory, setIsLoadingShellInventory] = createSignal(false);
+export const [isExportingShellReport, setIsExportingShellReport] = createSignal(false);
 
 // Unified workstation control plane
 export const [workstationEvents, setWorkstationEvents] = createSignal<WorkstationEvent[]>([]);
@@ -1175,6 +1182,49 @@ export async function fetchEnvVarsApi(): Promise<EnvVarsPayload | null> {
     return null;
   } finally {
     setIsLoadingEnvVars(false);
+  }
+}
+
+// ----------------------------------------------------
+// Shell Audit API Functions
+// ----------------------------------------------------
+
+export async function fetchShellInventoryApi(
+  force = false,
+): Promise<ShellInventoryPayload | null> {
+  const cached = shellInventory();
+  if (cached && !force) return cached;
+
+  setIsLoadingShellInventory(true);
+  try {
+    const res = await fetch(ApiEndpoint.SHELL_INVENTORY);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data: ShellInventoryPayload = await res.json();
+    setShellInventory(data);
+    return data;
+  } catch (err: any) {
+    showToast(err.message || t().shellAudit.loadFailed, ToastType.ERROR);
+    return null;
+  } finally {
+    setIsLoadingShellInventory(false);
+  }
+}
+
+export async function exportShellInventoryReportApi(): Promise<ShellReportResponse | null> {
+  setIsExportingShellReport(true);
+  try {
+    const url = `${ApiEndpoint.SHELL_INVENTORY_REPORT}?locale=${locale()}`;
+    const res = await fetch(url, { method: HTTP_METHODS.POST });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data: ShellReportResponse = await res.json();
+    if (!data.success) throw new Error(data.message || t().shellAudit.reportFailed);
+    showToast(data.path ? t().shellAudit.reportSaved.replace('{path}', data.path) : t().shellAudit.reportFailed, ToastType.SUCCESS);
+    return data;
+  } catch (err: any) {
+    showToast(err.message || t().shellAudit.reportFailed, ToastType.ERROR);
+    return null;
+  } finally {
+    setIsExportingShellReport(false);
   }
 }
 
