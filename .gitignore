@@ -9,3 +9,9 @@ graphify-out/.graphify_*
 graphify-out/cache/
 graphify-out/manifest.json
 
+# Agent worktrees & tool state created by Orca / local tooling.
+.worktrees/
+
+# macOS Finder metadata.
+.DS_Store
+
