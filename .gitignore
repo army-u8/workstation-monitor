@@ -15,3 +15,7 @@ graphify-out/manifest.json
 # macOS Finder metadata.
 .DS_Store
 
+# Local design-review and agent-memory tool state (not product assets).
+.impeccable/
+.workbuddy/
+
