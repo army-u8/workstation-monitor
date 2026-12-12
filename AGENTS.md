@@ -62,34 +62,60 @@ workstation-monitor/
 │   ├── types.rs                     # Shared Rust structs & Serde JSON definitions
 │   ├── collectors/                  # Hardware, system & AI telemetry collectors
 │   │   ├── ai_radar.rs              # LLM latency probe, Ollama manager, Local Agent probe
+│   │   ├── battery.rs               # macOS pmset battery/power source telemetry
+│   │   ├── cleaner.rs               # Developer cache scanner & safe cleaner
 │   │   ├── connections.rs           # Sockets & listening ports inspector (App & PID mapping)
 │   │   ├── dev_tools.rs             # Runtime versions probe (Node, Rust, Go, Python, Git)
+│   │   ├── disks.rs                 # Volume capacity & disk I/O telemetry
 │   │   ├── env_vars.rs              # Environment variables & API key secret scanner
 │   │   ├── git_radar.rs             # Git repositories radar & dirty workspace tracker
+│   │   ├── hosts_manager.rs         # /etc/hosts inspection & guarded edits
+│   │   ├── latency.rs               # Network latency probes
 │   │   ├── machine_info.rs          # Apple Silicon specs, macOS build & core app detector
 │   │   ├── obsidian.rs              # Obsidian vault discovery, full-text search & capture
+│   │   ├── processes.rs             # Process list & kill-by-PID
 │   │   ├── save_point.rs            # Safety snapshot & Git Time Machine rollback
+│   │   ├── shell_inventory/         # Shell environment & command index audit
+│   │   │   ├── mod.rs               # Collector: env vars, $PATH topology, command index, findings
+│   │   │   ├── dict.rs              # Bilingual copy dictionary for audit findings
+│   │   │   └── report.rs            # Localized audit report generation/export
 │   │   ├── sniffer.rs               # Libpcap BPF deep network packet sniffer
+│   │   ├── speedtest.rs             # Bandwidth speed test runner
+│   │   ├── token_analyzer/          # AI token usage analytics (6 agent parsers + pricing)
 │   │   ├── traffic.rs               # Per-interface network throughput monitor
-│   │   └── updater.rs               # Auto-updater with GitHub Release & safety rollback
+│   │   ├── updater.rs               # Auto-updater with GitHub Release & safety rollback
+│   │   └── web_artifacts.rs         # Local web service / artifact probing
+│   ├── control/                     # Action control plane (policy, approvals, audit trail)
+│   │   ├── actions.rs               # Registered privileged actions
+│   │   ├── event_hub.rs             # Event timeline fan-out
+│   │   ├── models.rs                # Control-plane domain models
+│   │   ├── policy.rs                # Risk policy & one-time confirmation tokens
+│   │   └── repository.rs            # SQLite persistence (idempotency, event retention)
 │   └── server/                      # HTTP & WebSocket Engine
 │       ├── router.rs                # Axum REST routes & HTTP handlers
 │       ├── ws.rs                    # WebSocket broadcaster & client session hub
 │       └── embedded.rs              # Dynamic local disk + rust-embed static file server
 └── frontend/                        # SolidJS Frontend
-    ├── package.json                 # Scripts: dev, build, build:watch, lint, i18n:check
-    ├── vite.config.ts               # Vite configuration + auto backend proxy
+    ├── package.json                 # Scripts: dev, build, build:watch, lint, test, i18n:check
+    ├── vite.config.ts               # Vite configuration + auto backend proxy + version injection
     └── src/
         ├── App.tsx                  # Root layout, router & navigation frame
         ├── components/              # Feature views
-        │   ├── Overview.tsx         # Mission control top-level telemetry cockpit
+        │   ├── views/               # OverviewView (Mission Control) & TrafficView
+        │   ├── ShellAuditView.tsx   # Verdict-first shell audit: env, $PATH rail, command index
         │   ├── AiRadarView.tsx      # AI Hub (Latency, Agents, Ollama, Key Vault, Rules)
+        │   ├── TokenAnalyticsView.tsx # Token usage analytics per AI agent
         │   ├── SocketInspector.tsx  # Socket ports & application process inspector
-        │   ├── TrafficSniffer.tsx   # Live packet capture & bandwidth waveform
-        │   ├── GitRadarView.tsx     # Workspace repos, branch status & Git account
-        │   ├── ObsidianView.tsx     # Obsidian notes graph & quick capture
-        │   ├── SavePointManager.tsx # Time machine rollback & snapshot manager
-        │   ├── EnvVarsView.tsx      # $PATH & Environment variable analyzer
+        │   ├── PacketSniffer.tsx    # Live packet capture & bandwidth waveform
+        │   ├── SpeedTester.tsx      # Bandwidth speed test
+        │   ├── GitRadar.tsx         # Workspace repos, branch status & Git account
+        │   ├── ObsidianHub.tsx      # Obsidian notes graph & quick capture
+        │   ├── SavePointDrawer.tsx  # Time machine rollback & snapshot manager
+        │   ├── SystemCleaner.tsx    # Developer cache cleaner
+        │   ├── WebArtifactsView.tsx # Local web service artifacts
+        │   ├── OpsView.tsx          # Control-plane activity timeline
+        │   ├── CommandPalette.tsx   # Global command palette
+        │   ├── ui/                  # Shared UI primitives (accordion, dialog, tabs, tooltip…)
         │   └── Icons.tsx            # Unified Tabler icons export barrel
         ├── constants/index.ts       # Route paths, API endpoints & WebSocket event names
         ├── i18n/                    # Bilingual translation engine
@@ -134,18 +160,30 @@ cargo watch -x 'run -- 9527'
 Every commit is guarded by automated Git hooks (`lint-staged` + `cargo check` + `cargo test`). Run these manually before submitting:
 
 ```bash
+# 0. Ensure the Rust toolchain is on PATH (rustup is installed outside ~/.cargo/bin)
+export PATH="$HOME/.rustup/toolchains/stable-aarch64-apple-darwin/bin:$PATH"
+
+# 0b. macOS libcurl/curl reads the system HTTPS proxy — if that proxy is down,
+#     cargo fails with `[7] Couldn't connect to server`. Bypass it explicitly:
+export no_proxy='*' NO_PROXY='*'
+
 # 1. Frontend ESLint & i18n Synchronization Check
 bun --cwd frontend run lint
 
-# 2. Frontend Production Build Check
+# 2. Frontend Unit / Regression Tests (56 cases across 13 files)
+bun --cwd frontend run test
+
+# 3. Frontend Production Build Check (tsc -b && vite build)
 bun --cwd frontend run build
 
-# 3. Rust Unit Tests
+# 4. Rust Unit Tests (128 cases)
 cargo test --offline
 
-# 4. Rust Production Release Build
-cargo build --release
+# 5. Rust Production Release Build
+cargo build --release --offline
 ```
+
+> `frontend run lint` also runs `i18n:check`, which fails on any missing ZH/EN key, missing route breadcrumb, or hardcoded user-facing string.
 
 ---
 
@@ -157,15 +195,48 @@ cargo build --release
 | `/ws` | `GET` (WS) | High-speed telemetry broadcast (Traffic, Sockets, Latency, Stats) |
 | `/api/system/machine-info` | `GET` | Apple Silicon hardware info, OS build, SIP status & core apps |
 | `/api/system/env-vars` | `GET` | Environment variables, $PATH entries & masked AI API keys |
+| `/api/system/shell-inventory` | `GET` | Shell audit payload: env vars, $PATH topology, command index & graded findings |
+| `/api/system/shell-inventory/report` | `POST` | Render a standalone HTML audit report into `~/Downloads` (`?locale=zh\|en`) and return its path |
+| `/api/system/update/check` | `GET` | Probe GitHub Releases for a newer version |
+| `/api/system/update/apply` | `POST` | Download & apply update with safety rollback |
+| `/api/system/update/progress` | `GET` | Update progress state |
+| `/api/system/update/rollback` | `POST` | Roll back to the previous binary |
+| `/api/system/update/history` | `GET` | Update history log |
 | `/api/ai/agents` | `GET` | Local AI Coding Agents probe (Claude Code, Cursor, Windsurf, Aider, etc.) |
+| `/api/ai/token-usage/summary` | `GET` | Aggregated token usage & estimated cost per agent |
+| `/api/ai/token-usage/sessions` | `GET` | Per-session token usage breakdown |
+| `/api/ai/token-usage/analytics` | `GET` | Time-series token usage analytics |
+| `/api/ai/token-usage/refresh` | `POST` | Force a re-parse of local agent session logs |
 | `/api/tools/llm-latency` | `GET` | Global LLM connectivity matrix & latency probing |
 | `/api/tools/ollama/status` | `GET` | Ollama model VRAM usage & loaded model details |
 | `/api/tools/ollama/unload` | `POST` | Release Ollama model unified memory (`keep_alive: 0`) |
+| `/api/tools/flush-dns` | `POST` | Flush the macOS DNS cache |
+| `/api/tools/open-app` | `POST` | Launch a macOS app (VS Code, Terminal…) against a path |
+| `/api/tools/ping` | `POST` | ICMP/host reachability probe |
+| `/api/tools/speedtest` | `POST` | Run a bandwidth speed test |
 | `/api/git/projects` | `GET` | Local Git repository scanner & dirty workspace status |
+| `/api/git/account` | `GET` | GitHub account & machine-readable auth status |
 | `/api/projects/snapshots` | `GET` | Time Machine snapshots list |
+| `/api/projects/snapshots/create` | `POST` | Create a new snapshot |
 | `/api/projects/snapshots/rollback` | `POST` | Safe rollback to historical Git snapshot with backup |
 | `/api/obsidian/vault` | `GET` | Obsidian vault structure & notes summary |
 | `/api/obsidian/search` | `POST` | Full-text search across Obsidian markdown notes |
+| `/api/obsidian/note` | `GET` | Read a single note |
+| `/api/obsidian/open` | `POST` | Open a note in the Obsidian app |
+| `/api/obsidian/quick-capture` | `POST` | Quick capture a note into the vault |
+| `/api/services/web-artifacts` | `GET` | Detected local web services / build artifacts |
+| `/api/sockets` | `GET` | Socket & listening-port snapshot with app/PID mapping |
+| `/api/traffic` | `GET` | Per-interface network throughput snapshot |
+| `/api/disks` | `GET` | Volume capacity & disk I/O |
+| `/api/battery` | `GET` | Battery level, health & power source |
+| `/api/processes` | `GET` | Process list |
+| `/api/dev-tools` | `GET` | Runtime version probe |
+| `/api/latency` | `GET` | Latency probe snapshot |
+| `/api/hosts/get` | `GET` | Read the hosts file |
+| `/api/control/actions` | `GET` | Registered privileged actions & risk policy |
+| `/api/control/actions/:request_id` | `GET` | Single action request status (invalid cursor → 400) |
+| `/api/control/actions/execute` | `POST` | Execute an action (one-time confirmation token required for risky ops) |
+| `/api/control/events` | `GET` | Control-plane activity timeline (cursor paginated) |
 | `/api/cleaner/scan` | `GET` | macOS developer cache cleaner scanner (Xcode, Node, Cargo, Homebrew) |
 | `/api/cleaner/clean` | `POST` | Safe cleaning of selected developer caches |
 | `/api/process/kill` | `POST` | Terminate process by PID |

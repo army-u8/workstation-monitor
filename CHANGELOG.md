@@ -6,6 +6,23 @@
 
 ## [未发布]
 
+### 新增
+- **Shell 环境与命令清单采集器**：新增 `src/collectors/shell_inventory/`（`mod.rs` / `dict.rs` / `report.rs`），采集环境变量、`$PATH` 目录拓扑与命令索引，输出带本地化文案与分级发现项的统一载荷；新增 `GET /api/system/shell-inventory` 与 `POST /api/system/shell-inventory/report` 接口，支持导出本地化审计报告。
+- **Shell Audit 审计驾驶舱**：新增 `/shell-audit` 路由、侧边栏入口与前端类型定义，结论先行展示、证据可展开，支持一键导出报告。
+
+### 优化
+- **Shell Audit 结论区重构**：新增三态 verdict 结论横幅（critical / warning / success）、指标条与 `$PATH` 链路可视化轨道，异常目录可点击定位；发现项按严重程度自动排序，critical 默认展开、其余折叠，避免信息过载。
+- **构建期版本注入**：`vite.config.ts` 在构建时从 `package.json` 读取版本，Header 展示真实版本号而非硬编码回退值。
+- **运行时字符串全面本地化**：Header、Git Radar、磁盘硬件面板的运行时状态文案统一改走 i18n key，`i18n:check` 增加缺失面包屑与硬编码文案校验。
+
+### 修复
+- **GitHub 认证状态机器可读**：Git Radar 采集器改为输出机器可读的 auth 状态码并由前端本地化，同时校验用户名字段，杜绝渲染畸形 `github.com` 链接。
+- **Solid 响应式时机修复**：Shell Audit 分区折叠处理器改为包装函数，修复因信号读取时机导致的展开状态失效。
+
+### 工程
+- **回归门禁**：前端回归测试增至 56 项（13 个测试文件），新增版本注入、GitHub 认证状态码、macOS 命令过滤等用例；双语 i18n 字典 960 项 100% 保持同步。
+- **文档与仓库卫生**：新增 `PRODUCT.md` 产品简报；`.gitignore` 纳入 `.worktrees/`、`.DS_Store`、`.impeccable/`、`.workbuddy/`。
+
 ## [0.3.1] - 2026-08-29
 
 ### 新增与优化 (UI/UX 驾驶舱大重构)
