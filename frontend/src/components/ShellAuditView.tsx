@@ -310,7 +310,7 @@ export const ShellAuditView: Component = () => {
       <button
         type="button"
         class="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-bg-subtle/60"
-        onClick={props.onToggle}
+        onClick={() => props.onToggle()}
       >
         <ChevronDownIcon
           class="h-4 w-4 shrink-0 text-text-muted transition-transform"
