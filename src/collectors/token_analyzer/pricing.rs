@@ -390,8 +390,9 @@ impl PricingEngine {
             res.truncate(pos);
         }
         // Match -YYYY-MM-DD (11 chars: -2025-02-27)
-        if res.len() >= 11 {
-            let last_11 = &res[res.len() - 11..];
+        if res.len() >= 11 && res.is_char_boundary(res.len() - 11) {
+            let split_at = res.len() - 11;
+            let last_11 = &res[split_at..];
             if last_11.starts_with('-') {
                 let date_part = &last_11[1..];
                 let parts: Vec<&str> = date_part.split('-').collect();
@@ -409,8 +410,9 @@ impl PricingEngine {
             }
         }
         // Match -YYYYMMDD (9 chars: -20250219)
-        if res.len() >= 9 {
-            let last_9 = &res[res.len() - 9..];
+        if res.len() >= 9 && res.is_char_boundary(res.len() - 9) {
+            let split_at = res.len() - 9;
+            let last_9 = &res[split_at..];
             if last_9.starts_with('-') && last_9[1..].chars().all(|c| c.is_ascii_digit()) {
                 let new_len = res.len() - 9;
                 res.truncate(new_len);

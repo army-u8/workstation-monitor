@@ -1102,8 +1102,18 @@ mod tests {
     fn test_dynamic_model_formatting() {
         assert_eq!(PricingEngine::format_model_name("claude-3-7-sonnet-20250219"), "Claude 3.7 Sonnet");
         assert_eq!(PricingEngine::format_model_name("gpt-4.5-preview-2025-02-27"), "GPT-4.5 Preview");
+        assert_eq!(PricingEngine::format_model_name("gemini-2.5-pro-2025-06-17"), "Gemini 2.5 Pro");
         assert_eq!(PricingEngine::format_model_name("openrouter/deepseek/deepseek-r1"), "DeepSeek R1");
         assert_eq!(PricingEngine::format_model_name("my_custom_code_agent_v2"), "My Custom Code Agent V2");
+    }
+
+    #[test]
+    fn test_dynamic_model_formatting_survives_non_ascii_model_ids() {
+        // Regression: the date-suffix scanner sliced the model id at the raw byte
+        // offset `len - 11`, which panics whenever that offset lands inside a
+        // multi-byte UTF-8 character (a non-ASCII model id in an agent session log).
+        let formatted = PricingEngine::format_model_name("模型模型模型模型");
+        assert!(!formatted.is_empty());
     }
 
     #[test]
