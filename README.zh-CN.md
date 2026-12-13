@@ -96,6 +96,24 @@ cargo build --release
 
 若想跳过自动前端构建（例如你已经手动构建过），设置 `SKIP_FRONTEND_BUILD=1`。
 
+### 编译环境排障
+
+| 现象 | 原因与处理 |
+| --- | --- |
+| `cargo: command not found` | rustup 可能把工具链装在 `~/.cargo/bin` 之外。用 `rustup which cargo` 查到真实路径并加入 PATH，例如 `export PATH="$HOME/.rustup/toolchains/stable-aarch64-apple-darwin/bin:$PATH"`。 |
+| `[7] Couldn't connect to server` / `failed to download config.json` | macOS 的 curl 会自动读取系统 HTTP 代理；若该代理已下线，cargo 拿不到 crates.io 索引。绕过它：`export no_proxy='*' NO_PROXY='*'`（必要时再 `unset http_proxy https_proxy all_proxy`）。 |
+| `frontend/node_modules` 缺失、`tsc` 不存在 | 前端依赖需单独安装一次：`bun install --cwd frontend`。 |
+
+提交前的完整校验（任一项失败即视为不可提交）：
+
+```bash
+bun --cwd frontend run lint     # ESLint + 双语 i18n 同步与硬编码文案检查
+bun --cwd frontend run test     # 前端回归测试
+bun --cwd frontend run build    # tsc -b && vite build
+cargo test --offline            # Rust 单元测试
+cargo build --release --offline # 生产构建
+```
+
 ---
 
 ## 使用
@@ -161,6 +179,13 @@ bun run dev
 | GET | `/api/battery` | 电池/电源状态 |
 | GET | `/api/dev-tools` | 已检测运行时 |
 | GET | `/api/system/machine-info` | 硬件与系统摘要 |
+| GET | `/api/system/env-vars` | 环境变量、$PATH 条目与已脱敏的 API Key |
+| GET | `/api/system/shell-inventory` | Shell 审计：环境变量、$PATH 拓扑、命令索引与分级发现项 |
+| GET | `/api/ai/agents` | 本机 AI 编码 Agent 探测 |
+| GET | `/api/ai/token-usage/summary` | 各 Agent 的 token 用量与估算成本 |
+| GET | `/api/tools/ollama/status` | Ollama 已加载模型与显存占用 |
+| GET | `/api/services/web-artifacts` | 本地 Web 服务与构建产物探测 |
+| GET | `/api/projects/snapshots` | Git 快照列表 |
 | GET | `/api/cleaner/scan` | 可清理项扫描 |
 | GET | `/api/git/projects` | 本地 Git 项目 |
 | GET | `/api/git/account` | Git/GitHub 身份 |
@@ -186,6 +211,7 @@ bun run dev
 | `/api/tools/flush-dns` | — | 刷新 macOS DNS 缓存 |
 | `/api/tools/ping` | `{ "host": "...", "count": 4 }` | Ping / TCP 往返探测 |
 | `/api/control/actions/execute` | 强类型 `ActionRequest` | 执行或确认幂等控制操作 |
+| `/api/system/shell-inventory/report` | — （`?locale=zh\|en`） | 生成可搜索的独立 HTML 审计报告到 `~/Downloads` 并返回路径 |
 
 ---
 
@@ -197,11 +223,13 @@ workstation-monitor/
 │   ├── main.rs           # 入口，后台采集任务，服务启动
 │   ├── control/          # 事件、SQLite 审计仓库、策略与操作注册表
 │   ├── server/           # 路由、WebSocket、内嵌前端资源
-│   ├── collectors/       # 流量、连接、延迟、进程、磁盘、电池、运行时、嗅探、git、hosts、obsidian、清理
+│   ├── collectors/       # 流量、连接、延迟、进程、磁盘、电池、运行时、嗅探、git、hosts、obsidian、清理、shell 审计、AI token
 │   └── types.rs          # 共享数据模型
 ├── frontend/            # SolidJS + Tailwind v4 + Vite 前端
-│   └── src/components/   # UI 组件与视图
-├── web/                  # 遗留/独立静态资源
+│   └── src/components/   # UI 组件与视图（含 ShellAuditView 审计驾驶舱）
+├── bin/                  # npx / CLI 启动器
+├── docs/                 # PRD 与产品路线图
+├── build.rs              # 编译期自动构建并内嵌前端
 └── Cargo.toml
 ```
 

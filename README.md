@@ -96,6 +96,24 @@ cargo build --release
 
 To skip the automatic frontend build (e.g. you already ran it), set `SKIP_FRONTEND_BUILD=1`.
 
+### Build troubleshooting
+
+| Symptom | Cause and fix |
+| --- | --- |
+| `cargo: command not found` | rustup may have installed the toolchain outside `~/.cargo/bin`. Locate it with `rustup which cargo` and add it to PATH, e.g. `export PATH="$HOME/.rustup/toolchains/stable-aarch64-apple-darwin/bin:$PATH"`. |
+| `[7] Couldn't connect to server` / `failed to download config.json` | macOS curl automatically picks up the system HTTP proxy; if that proxy is down, cargo cannot reach the crates.io index. Bypass it with `export no_proxy='*' NO_PROXY='*'` (plus `unset http_proxy https_proxy all_proxy` if needed). |
+| `frontend/node_modules` missing, `tsc` not found | Frontend dependencies must be installed once: `bun install --cwd frontend`. |
+
+The full pre-commit verification (any failure blocks the commit):
+
+```bash
+bun --cwd frontend run lint     # ESLint + bilingual i18n sync and hardcoded-copy checks
+bun --cwd frontend run test     # frontend regression tests
+bun --cwd frontend run build    # tsc -b && vite build
+cargo test --offline            # Rust unit tests
+cargo build --release --offline # production build
+```
+
 ---
 
 ## Usage
@@ -161,6 +179,13 @@ All endpoints return JSON. A WebSocket feed is available at `/ws`.
 | GET | `/api/battery` | Battery / power state |
 | GET | `/api/dev-tools` | Detected runtimes |
 | GET | `/api/system/machine-info` | Hardware & OS summary |
+| GET | `/api/system/env-vars` | Environment variables, $PATH entries & masked API keys |
+| GET | `/api/system/shell-inventory` | Shell audit: env vars, $PATH topology, command index & graded findings |
+| GET | `/api/ai/agents` | Local AI coding agent probe |
+| GET | `/api/ai/token-usage/summary` | Token usage & estimated cost per agent |
+| GET | `/api/tools/ollama/status` | Loaded Ollama models & VRAM usage |
+| GET | `/api/services/web-artifacts` | Detected local web services & build artifacts |
+| GET | `/api/projects/snapshots` | Git snapshot list |
 | GET | `/api/cleaner/scan` | Scannable cache items |
 | GET | `/api/git/projects` | Local Git projects |
 | GET | `/api/git/account` | Git/GitHub identity |
@@ -186,6 +211,7 @@ All endpoints return JSON. A WebSocket feed is available at `/ws`.
 | `/api/tools/flush-dns` | — | Flush macOS DNS cache |
 | `/api/tools/ping` | `{ "host": "...", "count": 4 }` | Ping / TCP RTT probe |
 | `/api/control/actions/execute` | Typed `ActionRequest` | Execute or confirm an idempotent control action |
+| `/api/system/shell-inventory/report` | — (`?locale=zh\|en`) | Render a searchable standalone HTML audit report into `~/Downloads` and return its path |
 
 ---
 
@@ -197,11 +223,13 @@ workstation-monitor/
 │   ├── main.rs           # Entry point, background collectors, server bootstrap
 │   ├── control/          # Events, SQLite audit repository, policy, and action registry
 │   ├── server/           # Router, WebSocket, embedded frontend assets
-│   ├── collectors/       # traffic, sockets, latency, processes, disks, battery, dev-tools, sniffer, git, hosts, obsidian, cleaner
+│   ├── collectors/       # traffic, sockets, latency, processes, disks, battery, dev-tools, sniffer, git, hosts, obsidian, cleaner, shell audit, AI tokens
 │   └── types.rs          # Shared data models
 ├── frontend/            # SolidJS + Tailwind v4 + Vite frontend
-│   └── src/components/   # UI components & views
-├── web/                  # Legacy/standalone static assets
+│   └── src/components/   # UI components & views (incl. ShellAuditView cockpit)
+├── bin/                  # npx / CLI launcher
+├── docs/                 # PRD and product roadmap
+├── build.rs              # Builds and embeds the frontend at compile time
 └── Cargo.toml
 ```
 
