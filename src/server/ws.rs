@@ -10,7 +10,7 @@ use axum::{
     },
     response::IntoResponse,
 };
-use futures::{sink::SinkExt, stream::StreamExt};
+use futures::{sink::SinkExt, stream::StreamExt, Sink};
 use std::sync::Arc;
 use tokio::sync::{broadcast, RwLock};
 
@@ -34,7 +34,7 @@ pub async fn ws_handler(ws: WebSocketUpgrade, State(state): State<AppState>) -> 
 
 async fn handle_socket(socket: WebSocket, state: AppState) {
     let (mut sender, mut receiver) = socket.split();
-    let mut rx = state.tx.subscribe();
+    let rx = state.tx.subscribe();
 
     // Send initial snapshots immediately on connect
     if let Some(stats) = state.latest_stats.read().await.clone() {
@@ -83,15 +83,7 @@ async fn handle_socket(socket: WebSocket, state: AppState) {
     }
 
     // Forward broadcast messages to this client
-    let send_task = tokio::spawn(async move {
-        while let Ok(event) = rx.recv().await {
-            if let Ok(msg) = serde_json::to_string(&event) {
-                if sender.send(Message::Text(msg)).await.is_err() {
-                    break;
-                }
-            }
-        }
-    });
+    let send_task = tokio::spawn(pump_events(rx, sender));
 
     // Handle incoming client messages (e.g. ping/pong or client queries)
     let recv_task = tokio::spawn(async move {
@@ -106,5 +98,108 @@ async fn handle_socket(socket: WebSocket, state: AppState) {
     tokio::select! {
         _ = send_task => {},
         _ = recv_task => {},
+    }
+}
+
+/// Streams broadcast events into one websocket client until the hub closes or
+/// the socket fails.
+///
+/// A slow client is reported by the broadcast channel as `Lagged`; that must
+/// not end the stream, otherwise the socket stays open while silently
+/// delivering nothing for the rest of the session. Only a closed hub or a
+/// failed write ends the pump.
+async fn pump_events<S>(mut rx: broadcast::Receiver<WsEvent>, mut sink: S)
+where
+    S: Sink<Message> + Unpin,
+{
+    loop {
+        match rx.recv().await {
+            Ok(event) => {
+                if let Ok(msg) = serde_json::to_string(&event) {
+                    if sink.send(Message::Text(msg)).await.is_err() {
+                        break;
+                    }
+                }
+            }
+            Err(broadcast::error::RecvError::Lagged(skipped)) => {
+                tracing::warn!(
+                    skipped,
+                    "websocket client lagged behind the telemetry stream; skipping missed events"
+                );
+            }
+            Err(broadcast::error::RecvError::Closed) => break,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::pin::Pin;
+    use std::task::{Context, Poll};
+
+    #[derive(Default)]
+    struct CollectSink(Vec<String>);
+
+    impl Sink<Message> for CollectSink {
+        type Error = std::io::Error;
+
+        fn poll_ready(
+            self: Pin<&mut Self>,
+            _cx: &mut Context<'_>,
+        ) -> Poll<Result<(), Self::Error>> {
+            Poll::Ready(Ok(()))
+        }
+
+        fn start_send(mut self: Pin<&mut Self>, item: Message) -> Result<(), Self::Error> {
+            if let Message::Text(text) = item {
+                self.0.push(text);
+            }
+            Ok(())
+        }
+
+        fn poll_flush(
+            self: Pin<&mut Self>,
+            _cx: &mut Context<'_>,
+        ) -> Poll<Result<(), Self::Error>> {
+            Poll::Ready(Ok(()))
+        }
+
+        fn poll_close(
+            self: Pin<&mut Self>,
+            _cx: &mut Context<'_>,
+        ) -> Poll<Result<(), Self::Error>> {
+            Poll::Ready(Ok(()))
+        }
+    }
+
+    #[tokio::test]
+    async fn a_lagging_client_skips_missed_events_instead_of_going_silent() {
+        let (tx, rx) = broadcast::channel(2);
+        for _ in 0..5 {
+            let _ = tx.send(WsEvent::LatencyUpdate(Vec::new()));
+        }
+        drop(tx);
+
+        let mut sink = CollectSink::default();
+        pump_events(rx, &mut sink).await;
+
+        assert_eq!(
+            sink.0.len(),
+            2,
+            "a lagged receiver must keep receiving the buffered events"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_closed_hub_ends_the_pump() {
+        let (tx, rx) = broadcast::channel(2);
+        let _ = tx.send(WsEvent::LatencyUpdate(Vec::new()));
+        drop(tx);
+
+        let mut sink = CollectSink::default();
+        pump_events(rx, &mut sink).await;
+
+        assert_eq!(sink.0.len(), 1);
     }
 }
