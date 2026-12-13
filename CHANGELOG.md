@@ -294,9 +294,14 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
-## [0.3.0] - 2026-08-29
+## [0.3.1] - 2026-08-29
 
-### Added
+### Added & Improved (UI/UX cockpit overhaul)
+- **Bento Grid telemetry cockpit**: the overview page is rebuilt as a high-density Bento Grid cockpit, leading with oversized RX/TX rates, Apple Silicon chip details, and live per-core CPU and memory load.
+- **macOS Liquid Glass visual engine and micro-interactions**: `.glass-card-interactive` frosted-glass cards, glowing gradient borders, and press/hover micro-interactions across the UI.
+- **Live sidebar hardware meters**: the sidebar hardware summary card now animates smooth CPU, memory, and battery progress bars with adaptive warning gradients.
+- **High-density workbench pulse component**: `WorkbenchPulse` is rebuilt as dual-column micro cards with one-click jump to VS Code or a terminal for each Git repository, plus instant liveness probing and port self-healing for local web services.
+- **UI/UX Pro Max design system integration**: ships the complete design-system assets with seamless bilingual synchronization checks.
 - **NPX Instant Launch & Full CLI Suite**: Add `npx vibedesk` instant launch and global CLI commands (`vibedesk status`, `vibedesk stop`, `vibedesk open`, `-p/--port`, `-n/--no-open`, `-H/--host`), supporting cross-platform auto-architecture detection and automated pre-compiled binary downloads.
 - **One-Line POSIX Shell Installer**: Provide `curl -fsSL .../install.sh | bash` for automated binary installation into the system PATH.
 - **AI Coding Agent Token Analytics Hub**: Comprehensive local AI Token analytics dashboard, parsing SQLite and JSONL session data from Claude Code, Cursor, Windsurf, Google Antigravity, OpenAI Codex, Cline, Roo Code, and Aider.
@@ -309,7 +314,7 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - **Native Rust CLI Argument Parsing**: The backend executable natively supports `--help`, `--version`, `-p`, `-H`, and `-n` options.
 
 ### Engineering & Quality Gates
-- **Comprehensive Quality Gates**: Add CLI argument unit tests, expanding Rust tests to 112 passed, with 48 frontend regression tests and 842 synchronized i18n keys.
+- **Comprehensive Quality Gates**: Add CLI argument unit tests, expanding Rust tests to 112 passed, with 48 frontend regression tests and 845 synchronized i18n keys.
 
 ## [0.2.9] - 2026-08-28
 
