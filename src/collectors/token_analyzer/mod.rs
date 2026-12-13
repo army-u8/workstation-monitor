@@ -611,30 +611,45 @@ impl TokenAnalyzerManager {
     }
 
     fn build_hourly_trend(&self, records: &[TokenRecord], hours: i64) -> Vec<TokenTrendPoint> {
-        let mut hour_map: BTreeMap<String, (i64, u64, u64, u64, u64, f64)> = BTreeMap::new();
-        let local_now = Local::now();
+        self.build_hourly_trend_at(records, hours, Local::now())
+    }
+
+    fn build_hourly_trend_at(
+        &self,
+        records: &[TokenRecord],
+        hours: i64,
+        local_now: chrono::DateTime<Local>,
+    ) -> Vec<TokenTrendPoint> {
+        // Buckets are built in chronological order and the chart plots the
+        // returned points in array order, so ordering must never come from the
+        // display label: "%H:00" sorting would rotate a window that crosses
+        // midnight into 00:00..23:00.
+        let mut buckets: Vec<(String, i64, u64, u64, u64, u64, f64)> = Vec::new();
+        let mut bucket_by_label: HashMap<String, usize> = HashMap::new();
 
         for i in (0..hours).rev() {
             let h = local_now - chrono::Duration::hours(i);
             let label = h.format("%H:00").to_string();
-            hour_map.insert(label, (h.timestamp_millis(), 0, 0, 0, 0, 0.0));
+            bucket_by_label.entry(label.clone()).or_insert(buckets.len());
+            buckets.push((label, h.timestamp_millis(), 0, 0, 0, 0, 0.0));
         }
 
         for r in records {
             let dt = Local.timestamp_millis_opt(r.timestamp).single().unwrap_or(local_now);
             let label = dt.format("%H:00").to_string();
-            if let Some(entry) = hour_map.get_mut(&label) {
-                entry.1 += r.input_tokens;
-                entry.2 += r.output_tokens;
-                entry.3 += r.cache_read_tokens;
-                entry.4 += r.cache_write_tokens;
-                entry.5 += r.cost_usd;
+            if let Some(&index) = bucket_by_label.get(&label) {
+                let entry = &mut buckets[index];
+                entry.2 += r.input_tokens;
+                entry.3 += r.output_tokens;
+                entry.4 += r.cache_read_tokens;
+                entry.5 += r.cache_write_tokens;
+                entry.6 += r.cost_usd;
             }
         }
 
-        hour_map
+        buckets
             .into_iter()
-            .map(|(label, (ts, in_tok, out_tok, cache_r, cache_w, cost))| {
+            .map(|(label, ts, in_tok, out_tok, cache_r, cache_w, cost)| {
                 TokenTrendPoint {
                     label,
                     timestamp: ts,
@@ -650,30 +665,43 @@ impl TokenAnalyzerManager {
     }
 
     fn build_daily_trend(&self, records: &[TokenRecord], days: i64) -> Vec<TokenTrendPoint> {
-        let mut day_map: BTreeMap<String, (i64, u64, u64, u64, u64, f64)> = BTreeMap::new();
-        let local_now = Local::now();
+        self.build_daily_trend_at(records, days, Local::now())
+    }
+
+    fn build_daily_trend_at(
+        &self,
+        records: &[TokenRecord],
+        days: i64,
+        local_now: chrono::DateTime<Local>,
+    ) -> Vec<TokenTrendPoint> {
+        // Same rule as the hourly trend: chronological order, never the
+        // "%m/%d" label order, which reverses across a year boundary.
+        let mut buckets: Vec<(String, i64, u64, u64, u64, u64, f64)> = Vec::new();
+        let mut bucket_by_label: HashMap<String, usize> = HashMap::new();
 
         for i in (0..days).rev() {
             let d = local_now - chrono::Duration::days(i);
             let label = d.format("%m/%d").to_string();
-            day_map.insert(label, (d.timestamp_millis(), 0, 0, 0, 0, 0.0));
+            bucket_by_label.entry(label.clone()).or_insert(buckets.len());
+            buckets.push((label, d.timestamp_millis(), 0, 0, 0, 0, 0.0));
         }
 
         for r in records {
             let dt = Local.timestamp_millis_opt(r.timestamp).single().unwrap_or(local_now);
             let label = dt.format("%m/%d").to_string();
-            if let Some(entry) = day_map.get_mut(&label) {
-                entry.1 += r.input_tokens;
-                entry.2 += r.output_tokens;
-                entry.3 += r.cache_read_tokens;
-                entry.4 += r.cache_write_tokens;
-                entry.5 += r.cost_usd;
+            if let Some(&index) = bucket_by_label.get(&label) {
+                let entry = &mut buckets[index];
+                entry.2 += r.input_tokens;
+                entry.3 += r.output_tokens;
+                entry.4 += r.cache_read_tokens;
+                entry.5 += r.cache_write_tokens;
+                entry.6 += r.cost_usd;
             }
         }
 
-        day_map
+        buckets
             .into_iter()
-            .map(|(label, (ts, in_tok, out_tok, cache_r, cache_w, cost))| {
+            .map(|(label, ts, in_tok, out_tok, cache_r, cache_w, cost)| {
                 TokenTrendPoint {
                     label,
                     timestamp: ts,
@@ -1178,6 +1206,97 @@ mod tests {
         assert_eq!(sessions.sessions.len(), 2);
 
         let _ = std::fs::remove_dir_all(temp_dir);
+    }
+
+    fn trend_test_manager() -> TokenAnalyzerManager {
+        let dir = std::env::temp_dir().join(format!("wsm-trend-{}", uuid::Uuid::new_v4()));
+        let _ = std::fs::create_dir_all(&dir);
+        TokenAnalyzerManager::new_with_path(dir.join("trend.db"))
+    }
+
+    fn trend_record(timestamp: i64, input_tokens: u64) -> TokenRecord {
+        TokenRecord {
+            id: format!("rec-{timestamp}-{input_tokens}"),
+            client: "claude_code".to_string(),
+            session_id: "sess".to_string(),
+            project_path: None,
+            project_name: None,
+            model: "claude-3-7-sonnet".to_string(),
+            timestamp,
+            input_tokens,
+            output_tokens: 0,
+            cache_read_tokens: 0,
+            cache_write_tokens: 0,
+            reasoning_tokens: 0,
+            cost_usd: 0.0,
+            cost_cny: 0.0,
+        }
+    }
+
+    #[test]
+    fn hourly_trend_points_are_ordered_by_time_not_by_clock_label() {
+        // Regression: the buckets were collected in a BTreeMap keyed by the
+        // "%H:00" display label, so a rolling 24h window that crosses midnight
+        // was emitted as 00:00..23:00 — the chart plotted yesterday evening
+        // after today's morning.
+        let manager = trend_test_manager();
+        let now = Local.with_ymd_and_hms(2026, 3, 5, 4, 30, 0).unwrap();
+
+        let points = manager.build_hourly_trend_at(&[], 24, now);
+
+        let timestamps: Vec<i64> = points.iter().map(|point| point.timestamp).collect();
+        assert!(
+            timestamps.windows(2).all(|window| window[0] < window[1]),
+            "hourly trend must be chronological, got labels {:?}",
+            points.iter().map(|point| point.label.clone()).collect::<Vec<_>>()
+        );
+        assert_eq!(points.first().map(|point| point.label.as_str()), Some("05:00"));
+        assert_eq!(points.last().map(|point| point.label.as_str()), Some("04:00"));
+    }
+
+    #[test]
+    fn daily_trend_points_are_ordered_by_time_across_a_year_boundary() {
+        // Same defect with "%m/%d" labels: a 30 day window in January was
+        // emitted as 01/01..01/03 followed by the previous December.
+        let manager = trend_test_manager();
+        let now = Local.with_ymd_and_hms(2026, 1, 3, 12, 0, 0).unwrap();
+
+        let points = manager.build_daily_trend_at(&[], 30, now);
+
+        let timestamps: Vec<i64> = points.iter().map(|point| point.timestamp).collect();
+        assert!(
+            timestamps.windows(2).all(|window| window[0] < window[1]),
+            "daily trend must be chronological, got labels {:?}",
+            points.iter().map(|point| point.label.clone()).collect::<Vec<_>>()
+        );
+        assert_eq!(points.first().map(|point| point.label.as_str()), Some("12/05"));
+        assert_eq!(points.last().map(|point| point.label.as_str()), Some("01/03"));
+    }
+
+    #[test]
+    fn trend_buckets_still_aggregate_records_by_clock_label() {
+        let manager = trend_test_manager();
+        let now = Local.with_ymd_and_hms(2026, 3, 5, 4, 30, 0).unwrap();
+        let late_night = Local.with_ymd_and_hms(2026, 3, 4, 23, 10, 0).unwrap();
+        let early_morning = Local.with_ymd_and_hms(2026, 3, 5, 0, 5, 0).unwrap();
+        let records = vec![
+            trend_record(late_night.timestamp_millis(), 10),
+            trend_record(early_morning.timestamp_millis(), 7),
+        ];
+
+        let points = manager.build_hourly_trend_at(&records, 24, now);
+
+        let late = points
+            .iter()
+            .find(|point| point.label == "23:00")
+            .expect("23:00 bucket");
+        let early = points
+            .iter()
+            .find(|point| point.label == "00:00")
+            .expect("00:00 bucket");
+        assert_eq!(late.total_tokens, 10);
+        assert_eq!(early.total_tokens, 7);
+        assert_eq!(points.len(), 24);
     }
 }
 
